@@ -1,0 +1,10 @@
+# Changelog
+
+All notable changes to this repository. The format follows [Keep a Changelog](https://keepachangelog.com); versions follow [SemVer](https://semver.org).
+
+## [Unreleased]
+
+The first version of the Kotlin Payments module (nothing to upgrade from). It builds on the kernel, Parties and Invoicing `0.2.0-alpha.17` and has the manifest, operations and OpenAPI contract of the .NET module (`dotnet-ref.txt`).
+
+- The module: payment, refund and reversal records that are never changed or deleted, the balance of each invoice with its version and state, the events of the module, the write of the paid state to Invoicing, the lookups for other modules and the record made when an invoice is paid at confirmation. All seven operations are served and `ContractTest` compares each of them with the golden OpenAPI file; every requirement of the PRD but the screens (H3) has a tagged test and CI runs the requirements check with `--fail-on-missing --allow-missing H3`.
+- The tables on PostgreSQL and MySQL, with the unique indexes that settle races between two requests (a refund or a reversal takes a position among the records of its original, once). On MySQL the key that makes a record point at a record of its own tenant is written `(id, tenant_id)`, because MySQL does not enforce a self-referencing key written the other way round.

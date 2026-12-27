@@ -1,0 +1,135 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: gradle/actions/setup-gradle@v6
+      # Compiles with warnings as errors, runs the tests that need no database, ktlint and detekt. The tests that need a
+      # database run in the data job below, one per database.
+      - run: ./gradlew build -x :payments:eolent-payments-infrastructure:test -x :payments:eolent-payments-api:test
+      - name: Licences of the published artifacts' runtime dependencies (ADR 0005 rule 4)
+        run: ./gradlew checkLicense
+      - name: Software bill of materials
+        run: ./gradlew cyclonedxBom
+
+  data:
+    name: data (${{ matrix.database }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        database: ["postgres:18", "mysql:9.7"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: gradle/actions/setup-gradle@v6
+      - name: The tests that need a database (Docker, Testcontainers)
+        run: ./gradlew :payments:eolent-payments-infrastructure:test :payments:eolent-payments-api:test -Peolent.db=${{ matrix.database }}
+
+  dotnet-copies:
+    name: dotnet copies
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # The golden OpenAPI description and the manifest of the .NET module, copied to src/test/resources/dotnet, are the
+      # files at the commit in dotnet-ref.txt of eolent-payments-dotnet (the manifest compared as JSON, the description byte for byte).
+      # Moving to a newer commit of the .NET module changes dotnet-ref.txt and the copies together.
+      - name: Compare the copies with eolent-payments-dotnet at dotnet-ref.txt
+        run: |
+          ref=$(tr -d '[:space:]' < dotnet-ref.txt)
+          [[ "$ref" =~ ^[0-9a-f]{40}$ ]] || { echo "dotnet-ref.txt must hold the 40 character commit of eolent/eolent-payments-dotnet."; exit 1; }
+          git init -q dotnet
+          git -C dotnet fetch -q --depth 1 https://github.com/eolent/eolent-payments-dotnet.git "$ref"
+          git -C dotnet checkout -q FETCH_HEAD
+          status=0
+          copies=payments/eolent-payments-api/src/test/resources/dotnet
+          cmp -s dotnet/openapi/payments.v1.json "$copies/payments.v1.json" || { echo "::error file=$copies/payments.v1.json::differs from openapi/payments.v1.json at $ref"; status=1; }
+          cmp -s dotnet/src/Eolent.Payments/Eolent.Payments.Api/module.json "$copies/module.json" || { echo "::error file=$copies/module.json::differs from module.json at $ref"; status=1; }
+          # This repository's manifest is the .NET one but for its version.
+          ours=payments/eolent-payments-api/src/main/resources/META-INF/eolent/modules/payments
+          diff <(jq -S 'del(.version)' "$copies/module.json") <(jq -S 'del(.version)' "$ours/module.json") > /dev/null || { echo "::error file=$ours/module.json::differs from the .NET manifest beyond its version"; status=1; }
+          exit $status
+
+  # Every requirement of the module's PRD has a test that names it (hub docs/prd/README.md): a test carries
+  # @Trait("requirement", "I3"), the Kotlin spelling of the xunit trait the hub's script reads. The hub commit is pinned, so
+  # a change of the PRD reaches this check as a deliberate update of HUB_REF. The check also fails on a requirement
+  # without a test (--fail-on-missing); H3 is the screens of the React module, which this repository has no part in.
+  requirements:
+    name: requirements have tests
+    runs-on: ubuntu-latest
+    env:
+      HUB_REF: e35c444b34f8aa947a309094362dda243072ccc7
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: eolent/eolent
+          ref: ${{ env.HUB_REF }}
+          path: hub
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Payments (every requirement of the PRD has a test)
+        run: node hub/scripts/requirements-check.mjs hub/docs/prd/payments.md payments --module payments
+
+  # The languages: every language file of the repository has the keys, named arguments and plural forms of English (plan: LANGUAGES-PLAN.md in eolent/strategy, step L2).
+  # The check is the hub's scripts/check-cultures.mjs at a pinned commit, so a change of the check is a deliberate update of HUB_REF. --expected lists the languages this repository has finished;
+  # a language that is not listed is not an error and is counted as missing. Widen the list in the pull request that adds a language.
+  languages:
+    name: languages
+    runs-on: ubuntu-latest
+    env:
+      HUB_REF: e35c444b34f8aa947a309094362dda243072ccc7
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: eolent/eolent
+          ref: ${{ env.HUB_REF }}
+          path: hub
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: node hub/scripts/check-cultures.mjs --expected en,cs payments
+
+  # The API path registry of the hub (docs/plans/api-path-registry.md of the hub, step R4): this repository's module manifest, swapped into the hub's list of every route,
+  # operationId, permission, event and error code of the kernel and the catalogued add-ons, must not clash with any of them. The hub commit is pinned, so a change of the check
+  # or of the pinned versions reaches this repository as a deliberate update of HUB_REF.
+  registry:
+    name: registry
+    runs-on: ubuntu-latest
+    env:
+      HUB_REF: 18eb4fe838e0c8816ef6edd30c36539011ea6e55
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: eolent/eolent
+          ref: ${{ env.HUB_REF }}
+          path: hub
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: node hub/scripts/registry/check-repo.mjs --stack kotlin
