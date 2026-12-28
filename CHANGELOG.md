@@ -4,6 +4,12 @@ All notable changes to this repository. The format follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
+## [0.2.0-alpha.19] - 2026-12-28
+
+**Upgrade from `0.2.0-alpha.18`:** raise the kernel, `eolent-parties`, `eolent-invoicing` and `eolent-payments` to `0.2.0-alpha.19` (they are released at one version).
+
+- Released with every kernel release at the kernel's version (hub ADR 0024); no change of its own. It builds on the kernel, Parties and Invoicing `0.2.0-alpha.19` and has the manifest, operations and OpenAPI contract of the .NET module at `0.2.0-alpha.19` (`dotnet-ref.txt`).
+
 ## [0.2.0-alpha.18] - 2026-12-28
 
 The first version of the Kotlin Payments module (nothing to upgrade from). It builds on the kernel, Parties and Invoicing `0.2.0-alpha.18` and has the manifest, operations and OpenAPI contract of the .NET module (`dotnet-ref.txt`).
