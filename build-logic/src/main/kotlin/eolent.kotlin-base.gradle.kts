@@ -37,7 +37,9 @@ providers.gradleProperty("eolent.kernel").orNull?.let { nightly ->
     configurations.configureEach {
         resolutionStrategy.eachDependency {
             if (requested.group == "com.eolentislabs.eolent" && requested.name.startsWith("eolent-") &&
-                !requested.name.startsWith("eolent-parties")
+                !requested.name.startsWith("eolent-parties") &&
+                !requested.name.startsWith("eolent-invoicing") &&
+                !requested.name.startsWith("eolent-payments")
             ) {
                 useVersion(nightly)
             }
