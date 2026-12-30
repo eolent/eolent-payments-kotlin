@@ -31,6 +31,9 @@ public object PaymentEvents {
 
     /** The event of Invoicing this module consumes (PRD P6, P7). */
     public const val INVOICE_CONFIRMED: String = "invoicing.invoice.confirmed"
+
+    /** Consumed: a credit note was confirmed (B4). */
+    public const val CREDIT_NOTE_CONFIRMED: String = "invoicing.credit-note.confirmed"
 }
 
 /**
@@ -75,6 +78,10 @@ public data class PaymentBalanceInfo(
     /** 1 when the balance comes into being, and one more with every change of the records. */
     val version: Long,
     val updatedAt: Instant,
+    /** The credited total of the confirmed credit notes of the invoice, zero or negative (B4). */
+    val creditedTotal: BigDecimal = BigDecimal.ZERO,
+    /** The grand total plus the credited total. */
+    val amountDue: BigDecimal = grandTotal.add(creditedTotal),
 )
 
 /** Reads the payment records of the current tenant (PRD K1). Records are never deleted, so an id that was handed out stays valid. */

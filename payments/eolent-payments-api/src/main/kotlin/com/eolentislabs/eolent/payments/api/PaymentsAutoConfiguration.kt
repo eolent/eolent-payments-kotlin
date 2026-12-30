@@ -9,6 +9,7 @@ import com.eolentislabs.eolent.kernel.audit.AuditTrail
 import com.eolentislabs.eolent.kernel.ids.IdGenerator
 import com.eolentislabs.eolent.kernel.persistence.UnitOfWork
 import com.eolentislabs.eolent.kernel.settings.Settings
+import com.eolentislabs.eolent.payments.application.CreditNoteConfirmedSubscriber
 import com.eolentislabs.eolent.payments.application.InvoiceConfirmedSubscriber
 import com.eolentislabs.eolent.payments.application.InvoicePaymentStateSubscriber
 import com.eolentislabs.eolent.payments.application.PaymentBalanceLookups
@@ -84,6 +85,12 @@ public class PaymentsAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean
     public fun eolentInvoiceConfirmedSubscriber(service: PaymentService): InvoiceConfirmedSubscriber = InvoiceConfirmedSubscriber(service)
+
+    /** B4: the confirmation of a credit note. */
+    @Bean
+    @ConditionalOnMissingBean
+    public fun eolentCreditNoteConfirmedSubscriber(service: PaymentService): CreditNoteConfirmedSubscriber =
+        CreditNoteConfirmedSubscriber(service)
 
     /** B2: telling Invoicing the paid state after every change of a balance. */
     @Bean

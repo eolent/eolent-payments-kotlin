@@ -30,6 +30,23 @@ public class InvoiceConfirmedSubscriber(
     }
 }
 
+/** Handles `invoicing.credit-note.confirmed` (PRD B4): the event names the corrected invoice. */
+public class CreditNoteConfirmedSubscriber(
+    private val service: PaymentService,
+) : EventSubscriber {
+    override val eventTypes: Set<String> = setOf(PaymentEvents.CREDIT_NOTE_CONFIRMED)
+
+    override fun handle(envelope: EventEnvelope) {
+        val invoiceId =
+            envelope.data
+                .get("correctedInvoiceId")
+                ?.asString()
+                ?.let { runCatching { UUID.fromString(it) }.getOrNull() }
+                ?: error("The event ${PaymentEvents.CREDIT_NOTE_CONFIRMED} carries no correctedInvoiceId.")
+        service.handleCreditNoteConfirmed(invoiceId)
+    }
+}
+
 /**
  * Tells Invoicing the paid state (PRD B2) after every `payments.invoice.balance-changed`, through the write operation of
  * the Invoicing contracts. It is a subscriber of the outbox, so records and balances do not depend on the write: when the
