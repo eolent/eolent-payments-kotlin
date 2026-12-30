@@ -43,8 +43,11 @@ public class PaymentsLoadConfiguration {
             "Payment",
             PaymentsRecordTypes.payment,
             LoadPayment::class,
-            create = { request, record -> loading.create(request) { code, field -> record.mark(code, field) } },
+            create = { request, record ->
+                loading.create(request, { code, field -> record.mark(code, field) }, record::leaveOut)
+            },
             rebuild = loading::openBalances,
             mayMark = PaymentsLoading.MARKS,
+            mayLeaveOut = listOf(PaymentsLoading.NOTHING_OPEN),
         )
 }

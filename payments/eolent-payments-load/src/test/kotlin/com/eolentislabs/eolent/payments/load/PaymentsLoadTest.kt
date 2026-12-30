@@ -68,6 +68,14 @@ private val DOCUMENTS =
         "vatRows": { "column": "vat" }, "paymentMethod": { "column": "method" }, "paymentsKnown": { "column": "known" } } }
     """.trimIndent()
 
+private val CREDITS =
+    """
+    { "target": "Invoicing.Invoice", "from": "credits", "key": ["id"],
+      "fields": { "documentType": { "value": "creditNote" }, "correctsInvoiceId": { "ref": "Invoicing.Invoice", "column": "bill", "table": "bills" },
+        "documentNumber": { "column": "no" }, "reason": { "value": "Returned" }, "issueDate": { "column": "issued" }, "totalLines": { "column": "net" },
+        "grandTotal": { "column": "total" }, "lines": { "column": "lines" }, "vatRows": { "column": "vat" } } }
+    """.trimIndent()
+
 private val PAYMENTS =
     """
     { "target": "Payments.Payment", "from": "money", "key": ["id"],
@@ -287,6 +295,37 @@ class PaymentsLoadTest {
 
         assertEquals(listOf("old:money:5 Payments.Legacy.PaidOnlyReplaced"), marked)
         assertEquals("20250003 partlyPaid 60 0.5", host.owed()[2])
+    }
+
+    @Trait("requirement", "G2")
+    @Test
+    fun `G2 an invoice known only as paid that was credited in full is listed as nothing to pay`() {
+        writeSample()
+        write("bills", bill(6, "20250006", 100, "121"))
+        write("money")
+        write("refunds")
+        write("paid", mapOf("id" to 6, "paid_on" to null))
+        write(
+            "credits",
+            mapOf(
+                "id" to 1,
+                "bill" to 6,
+                "no" to "CN001",
+                "issued" to "2025-02-01",
+                "net" to -100,
+                "total" to -121,
+                "lines" to
+                    JSON.writeValueAsString(listOf(mapOf("narration" to "Returned", "lineTotal" to -100, "taxRate" to "old:rates:1"))),
+                "vat" to """[{"ratePercent":21,"base":-100,"vat":-21}]""",
+            ),
+        )
+        val host = host()
+
+        val loaded = host.load(DOCUMENTS, CREDITS, PAYMENTS)
+
+        assertEquals(listOf("old:paid:6 Payments.Legacy.NothingOpen"), loaded.listed.map { "${it.legacyId} ${it.code}" })
+        assertEquals(emptyList(), loaded.rejected.map { "${it.legacyId} ${it.code}" })
+        assertEquals(emptyList(), host.payments())
     }
 
     @Trait("requirement", "G4")

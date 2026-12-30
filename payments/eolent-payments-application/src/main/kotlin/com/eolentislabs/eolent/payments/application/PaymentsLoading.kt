@@ -73,9 +73,10 @@ public class PaymentsLoading(
     public fun create(
         request: LoadPayment,
         mark: PaymentMarker,
+        leaveOut: (String) -> Nothing,
     ): UUID {
         requireLoad()
-        val (payment, balance, replaced) = unit.run { write(request) }
+        val (payment, balance, replaced) = unit.run { write(request, leaveOut) }
         tell(balance)
         if (payment.kind == PaymentKinds.REFUND && request.originalPaymentId == null) mark("Payments.Legacy.RefundOfPayment", "amount")
         if (replaced) mark("Payments.Legacy.PaidOnlyReplaced", "amount")
@@ -120,12 +121,15 @@ public class PaymentsLoading(
         state.update(balance.invoiceId, told, balance.paidAmount.max(BigDecimal.ZERO), balance.version)
     }
 
-    private fun write(request: LoadPayment): Written {
+    private fun write(
+        request: LoadPayment,
+        leaveOut: (String) -> Nothing,
+    ): Written {
         val invoiceId = request.invoiceId ?: Refusals.refuse("Eolent.Validation.Required", "invoiceId")
         val invoice = invoices.get(invoiceId) ?: Refusals.refuse(PaymentErrors.INVOICE_NOT_CONFIRMED, "invoiceId")
         val balance = balances.findForUpdate(invoiceId)
         val refund = request.paidOnly != true && request.amount != null && request.amount.signum() < 0
-        val amount = amountOf(request, invoice, balance)
+        val amount = amountOf(request, invoice, balance, leaveOut)
         val method = methodOf(request, invoice)
         val channel = channelOf(request, method)
         val note = noteOf(request)
@@ -225,6 +229,7 @@ public class PaymentsLoading(
         request: LoadPayment,
         invoice: InvoiceInfo,
         balance: PaymentBalance?,
+        leaveOut: (String) -> Nothing,
     ): BigDecimal {
         val paidOnly = request.paidOnly == true
         val given = if (!paidOnly && request.amount != null) request.amount.abs() else request.amount
@@ -235,7 +240,7 @@ public class PaymentsLoading(
                 } else {
                     Refusals.refuse("Eolent.Validation.Required", "amount")
                 }
-        if (paidOnly && request.amount == null && amount.signum() <= 0) Refusals.refuse("Payments.Legacy.NothingOpen", "amount")
+        if (paidOnly && request.amount == null && amount.signum() <= 0) leaveOut(NOTHING_OPEN)
         if (amount.signum() <= 0 || amount > MoneyRules.max || !MoneyRules.hasValidDecimals(amount)) {
             Refusals.refuse("Eolent.Validation.Invalid", "amount")
         }
@@ -312,6 +317,12 @@ public class PaymentsLoading(
                 "Payments.Legacy.RefundOfPayment",
                 "Payments.Legacy.PaidOnlyReplaced",
             )
+
+        /**
+         * The code by which a row is left out: an invoice known only as paid that asks for nothing more, credited in full
+         * or covered by its payments.
+         */
+        public const val NOTHING_OPEN: String = "Payments.Legacy.NothingOpen"
 
         // The note of the payment written for an invoice that was only known as paid, and how the load knows it again
         // when the old system has the payment itself later.
