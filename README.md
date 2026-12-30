@@ -10,6 +10,8 @@ It builds on the released artifacts of [eolent-kotlin](https://github.com/eolent
 
 Add `com.eolentislabs.eolent:eolent-payments` (the artifact of `payments/eolent-payments`) **and** `com.eolentislabs.eolent:eolent-invoicing` and `com.eolentislabs.eolent:eolent-parties` to the host. Payments depends only on `eolent-invoicing-contracts`, so the Invoicing module itself, and Parties under it, are the host's to add, as in the hub catalog (`dependencies`). The auto-configuration is `com.eolentislabs.eolent.payments.api.PaymentsAutoConfiguration`.
 
+To load the payments of an old system (hub `spec/load.md`), add `com.eolentislabs.eolent:eolent-payments-load` to the load program only, never to a web application, and its `PaymentsLoadConfiguration` beside those of Parties and Invoicing.
+
 Payments tells Invoicing the paid state of an invoice (PRD B2), and Invoicing accepts that only from a host that allows it:
 
 ```properties
