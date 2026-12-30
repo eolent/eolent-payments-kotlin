@@ -267,6 +267,30 @@ class PaymentsLoadTest {
 
     @Trait("requirement", "G4")
     @Test
+    fun `G4 a payment that appears for an invoice known only as paid takes the place of the one made for it`() {
+        writeSample()
+        val host = host()
+        host.load(DOCUMENTS, PAYMENTS)
+
+        // Invoice 3 was only known as paid; now the old system has its payment.
+        write(
+            "money",
+            money(1, 1, 100, "2025-01-15", "bankTransfer"),
+            money(2, 1, 142, "2025-01-20", "cash"),
+            money(3, 2, 121, "2025-01-18", "cash"),
+            money(4, 4, 100, "2025-01-19", "cash", "7".repeat(51)),
+            money(5, 3, 60, "2025-01-20", "bankTransfer"),
+        )
+        write("paid")
+
+        val (_, marked) = result(host.load(DOCUMENTS, PAYMENTS))
+
+        assertEquals(listOf("old:money:5 Payments.Legacy.PaidOnlyReplaced"), marked)
+        assertEquals("20250003 partlyPaid 60 0.5", host.owed()[2])
+    }
+
+    @Trait("requirement", "G4")
+    @Test
     fun `G4 invoices loaded before their payments end as those loaded with them`() {
         writeSample()
         val host = host()

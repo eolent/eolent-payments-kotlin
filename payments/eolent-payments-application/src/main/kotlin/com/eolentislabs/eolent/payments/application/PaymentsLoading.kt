@@ -43,6 +43,13 @@ public data class LoadPayment(
     val originalPaymentId: UUID? = null,
 )
 
+// What a load of one payment wrote.
+private data class Written(
+    val payment: Payment,
+    val balance: PaymentBalance,
+    val replaced: Boolean,
+)
+
 /** Records a mark on the record a load is writing. */
 public typealias PaymentMarker = (code: String, field: String) -> Unit
 
@@ -68,9 +75,10 @@ public class PaymentsLoading(
         mark: PaymentMarker,
     ): UUID {
         requireLoad()
-        val (payment, balance) = unit.run { write(request) }
+        val (payment, balance, replaced) = unit.run { write(request) }
         tell(balance)
         if (payment.kind == PaymentKinds.REFUND && request.originalPaymentId == null) mark("Payments.Legacy.RefundOfPayment", "amount")
+        if (replaced) mark("Payments.Legacy.PaidOnlyReplaced", "amount")
         if (request.paidOnly == true) mark("Payments.Legacy.PaidWithoutPayment", "amount")
         if (request.paidAt == null && request.paidOn == null) mark("Payments.Legacy.PaidDateUnknown", "paidAt")
         return payment.id
@@ -112,7 +120,7 @@ public class PaymentsLoading(
         state.update(balance.invoiceId, told, balance.paidAmount.max(BigDecimal.ZERO), balance.version)
     }
 
-    private fun write(request: LoadPayment): Pair<Payment, PaymentBalance> {
+    private fun write(request: LoadPayment): Written {
         val invoiceId = request.invoiceId ?: Refusals.refuse("Eolent.Validation.Required", "invoiceId")
         val invoice = invoices.get(invoiceId) ?: Refusals.refuse(PaymentErrors.INVOICE_NOT_CONFIRMED, "invoiceId")
         val balance = balances.findForUpdate(invoiceId)
@@ -120,7 +128,8 @@ public class PaymentsLoading(
         val amount = amountOf(request, invoice, balance)
         val method = methodOf(request, invoice)
         val channel = channelOf(request, method)
-        texts(request)
+        val note = noteOf(request)
+        texts(note, request.receiptNumber)
         // Noon keeps the day what it is in every time zone of Europe and America.
         val paidAt = (request.paidAt ?: (request.paidOn ?: invoice.dueDate).atTime(NOON, 0).toInstant(ZoneOffset.UTC)).micros()
         val (original, sequence) = if (refund) originalOf(invoiceId, request.originalPaymentId, amount, paidAt) else null to null
@@ -145,15 +154,53 @@ public class PaymentsLoading(
                 locationCode = null,
                 registerCode = null,
                 receiptNumber = blank(request.receiptNumber),
-                note = blank(request.note),
+                note = blank(note),
                 recordedAtConfirmation = false,
                 recordedBy = null,
                 recordedAt = now,
             )
         store.add(payment)
+        val replaced = !refund && replacesPaidOnly(request, balance, now)
         val changed = applied(payment, invoice, balance, now)
         store.flush()
-        return payment to changed
+        return Written(payment, changed, replaced)
+    }
+
+    private fun noteOf(request: LoadPayment): String? =
+        if (request.paidOnly == true) "$PAID_ONLY_NOTE ${request.note.orEmpty()}".trim() else request.note
+
+    // An invoice known only as paid was given one payment for that. When the old system has a payment of it after all,
+    // that one tells what was paid: the made one is reversed, or the money would be there twice.
+    private fun replacesPaidOnly(
+        request: LoadPayment,
+        balance: PaymentBalance?,
+        now: Instant,
+    ): Boolean {
+        // The first record of an invoice has nothing to take the place of, and nor has a row that says only "paid".
+        if (balance == null || request.paidOnly == true) return false
+        val invoiceId = balance.invoiceId
+        val made =
+            store
+                .list(PAGE, null, true, PaymentFilter(invoiceId = invoiceId, kind = PaymentKinds.PAYMENT))
+                .items
+                // A reversed one is done with; one that money was given back of is left as it is.
+                .firstOrNull { it.note?.startsWith(PAID_ONLY_NOTE) == true && store.listPointingAt(listOf(it.id)).isEmpty() }
+                ?: return false
+        store.add(
+            made.copy(
+                id = ids.next(),
+                kind = PaymentKinds.REVERSAL,
+                originalPaymentId = made.id,
+                sequence = 1,
+                amount = made.amount.negate(),
+                accountingAmount = made.accountingAmount.negate(),
+                receiptNumber = null,
+                note = null,
+                recordedAt = now,
+            ),
+        )
+        balance.apply(made.amount.negate(), now)
+        return true
     }
 
     private fun applied(
@@ -214,10 +261,13 @@ public class PaymentsLoading(
         return channel
     }
 
-    private fun texts(request: LoadPayment) {
+    private fun texts(
+        note: String?,
+        receiptNumber: String?,
+    ) {
         val violations = Violations()
-        violations.tooLong("note", request.note, PaymentRules.MAX_NOTE_LENGTH)
-        violations.tooLong("receiptNumber", request.receiptNumber, PaymentRules.MAX_CODE_LENGTH)
+        violations.tooLong("note", note, PaymentRules.MAX_NOTE_LENGTH)
+        violations.tooLong("receiptNumber", receiptNumber, PaymentRules.MAX_CODE_LENGTH)
         violations.throwIfAny()
     }
 
@@ -256,7 +306,16 @@ public class PaymentsLoading(
     public companion object {
         /** The rules a payment may be loaded against. */
         public val MARKS: List<String> =
-            listOf("Payments.Legacy.PaidWithoutPayment", "Payments.Legacy.PaidDateUnknown", "Payments.Legacy.RefundOfPayment")
+            listOf(
+                "Payments.Legacy.PaidWithoutPayment",
+                "Payments.Legacy.PaidDateUnknown",
+                "Payments.Legacy.RefundOfPayment",
+                "Payments.Legacy.PaidOnlyReplaced",
+            )
+
+        // The note of the payment written for an invoice that was only known as paid, and how the load knows it again
+        // when the old system has the payment itself later.
+        private const val PAID_ONLY_NOTE = "Loaded from an old system that holds only that the invoice was paid."
 
         private const val PAGE = 200
         private const val NOON = 12
