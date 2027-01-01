@@ -4,6 +4,12 @@ All notable changes to this repository. The format follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
+**A load leaves out an invoice known only as paid that asks for nothing** (PRD G2): one credited in full, or covered by its payments, is listed as `Payments.Legacy.NothingOpen` and no longer rejected. Needs a load kernel with `LoadRecord.leaveOut`.
+
+### Added
+
+- **Loading the payments of an old system** (hub `spec/load.md`): the new, optional artifact `eolent-payments-load` holds, for a load program, the writer of `Payments.Payment` (`PaymentsLoadConfiguration`, beside the load configurations of Parties and Invoicing; the program grants `eolent.invoicing.accepts-payment-state=true`). Each old payment row becomes a payment with its own date and amount; the balance of the invoice and its payment state in Invoicing are written with it. Where the old system holds only that an invoice was paid, one payment of the open amount is written on the paid date, or on the due date when there is none, and marked. A paid state never comes without a payment. An invoice the old payments say nothing about is unpaid right after the load, also one that was loaded before them; a negative old payment becomes a refund. When a later run brings the payment of an invoice that was only known as paid, the payment made for it is reversed, so the money is not counted twice. No route, no event and no migration of this module. It needs kernel, Parties and Invoicing releases that have their load parts. The balance a load opens takes the invoice's credited total (PRD B4), so an invoice that a credit note settled is not left unpaid.
+
 **Credit notes change what is due** (PRD B4). When a credit note is confirmed, the balance of the invoice takes its credited total: a fully credited invoice owes nothing and is `paid`, a partly credited one owes the rest, and money already paid above that shows as `overpaid`. A balance has `creditedTotal` and `amountDue`; `payments.invoice.balance-changed` carries `creditedTotal`; `payments.invoice.paid` has no `paymentId`, `kind` and `paidAt` when a credit note settled the invoice. The migration `V2__credited_total` adds the column `credited_total` to `payments_balance` (default 0). Balances of invoices credited before the upgrade take the credited total with the next credit note only. Needs an Invoicing whose lookup gives the credited total.
 
 ## [0.2.0-alpha.19] - 2026-12-28

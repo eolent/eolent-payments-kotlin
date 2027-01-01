@@ -14,7 +14,7 @@ class ArchitectureTest {
     private val root: File =
         generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, "settings.gradle.kts").isFile }
 
-    private val layers = listOf("domain", "contracts", "application", "infrastructure", "api")
+    private val layers = listOf("domain", "contracts", "application", "infrastructure", "api", "load")
 
     private fun sources(layer: String): List<File> =
         File(root, "payments/eolent-payments-$layer/src/main").walkTopDown().filter { it.extension == "kt" }.toList()
@@ -95,6 +95,7 @@ class ArchitectureTest {
                 "application" to setOf("domain", "contracts"),
                 "infrastructure" to setOf("application", "domain", "contracts"),
                 "api" to setOf("infrastructure", "application", "domain", "contracts"),
+                "load" to setOf("infrastructure", "application", "domain", "contracts"),
             )
         for ((layer, may) in allowed) {
             val text = File(root, "payments/eolent-payments-$layer/build.gradle.kts").readText()
