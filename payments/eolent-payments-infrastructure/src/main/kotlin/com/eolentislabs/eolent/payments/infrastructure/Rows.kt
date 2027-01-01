@@ -61,6 +61,8 @@ internal open class BalanceRow(
     @field:Column(nullable = false) open var version: Long = 0,
     @field:Column(name = "created_at", nullable = false) open var createdAt: Instant = Instant.EPOCH,
     @field:Column(name = "updated_at", nullable = false) open var updatedAt: Instant = Instant.EPOCH,
+    @field:Column(name = "credited_total", nullable = false, precision = 14, scale = 2) open var creditedTotal: BigDecimal =
+        BigDecimal.ZERO,
 ) : TenantScopedEntity() {
     @field:Version
     @field:Column(name = "lock_version", nullable = false)

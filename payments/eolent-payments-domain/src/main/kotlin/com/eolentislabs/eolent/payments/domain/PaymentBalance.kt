@@ -13,15 +13,24 @@ public object BalanceStates {
     public const val PAID: String = "paid"
     public const val OVERPAID: String = "overpaid"
 
-    /** The state for a grand total and the sum of the signed amounts of the records (PRD P5). */
+    /**
+     * The state for what is due (the grand total plus the credited total) and the sum of the signed amounts of the records
+     * (PRD P5).
+     */
     public fun of(
-        grandTotal: BigDecimal,
+        amountDue: BigDecimal,
         paidAmount: BigDecimal,
     ): String =
         when {
-            paidAmount.compareTo(grandTotal) == 0 -> PAID
-            paidAmount > grandTotal -> OVERPAID
+            paidAmount.compareTo(amountDue) == 0 -> PAID
+
+            // Nothing is owed and nothing was paid, also where old credit notes took off more than the invoice had.
+            paidAmount.signum() == 0 && amountDue.signum() < 0 -> PAID
+
+            paidAmount > amountDue -> OVERPAID
+
             paidAmount.signum() > 0 -> PARTLY_PAID
+
             else -> UNPAID
         }
 }
@@ -56,8 +65,15 @@ public class PaymentBalance private constructor(
     public var updatedAt: Instant = createdAt
         private set
 
+    /** The credited total of the confirmed credit notes of the invoice, zero or negative (B4). */
+    public var creditedTotal: BigDecimal = BigDecimal.ZERO.setScale(MoneyRules.DECIMALS)
+        private set
+
+    /** What the invoice asks for after its credit notes. */
+    public val amountDue: BigDecimal get() = grandTotal.add(creditedTotal)
+
     /** What is still to be paid; zero when the invoice is paid or overpaid, because the surplus is shown by [paidAmount]. */
-    public val outstanding: BigDecimal get() = grandTotal.subtract(paidAmount).max(BigDecimal.ZERO)
+    public val outstanding: BigDecimal get() = amountDue.subtract(paidAmount).max(BigDecimal.ZERO)
 
     /** Adds the signed amount of a new record: the sum, the state and the version move together. */
     public fun apply(
@@ -67,13 +83,27 @@ public class PaymentBalance private constructor(
         change(signedAmount, now, version + 1)
     }
 
+    /**
+     * Takes the credited total of the invoice (B4). A different one is a change of the balance: the state and the version
+     * move; the same one changes nothing and answers false.
+     */
+    public fun credit(
+        total: BigDecimal,
+        now: Instant,
+    ): Boolean {
+        if (total.compareTo(creditedTotal) == 0) return false
+        creditedTotal = total
+        change(BigDecimal.ZERO, now, version + 1)
+        return true
+    }
+
     private fun change(
         signedAmount: BigDecimal,
         now: Instant,
         newVersion: Long,
     ) {
         paidAmount = paidAmount.add(signedAmount)
-        state = BalanceStates.of(grandTotal, paidAmount)
+        state = BalanceStates.of(amountDue, paidAmount)
         version = newVersion
         updatedAt = now
     }
@@ -88,9 +118,13 @@ public class PaymentBalance private constructor(
             grandTotal: BigDecimal,
             firstAmount: BigDecimal,
             now: Instant,
+            creditedTotal: BigDecimal = BigDecimal.ZERO,
         ): PaymentBalance {
             require(currency.isNotEmpty()) { "A currency is not empty." }
-            return PaymentBalance(invoiceId, sellerId, invoiceNumber, currency, grandTotal, now).also { it.change(firstAmount, now, 1) }
+            return PaymentBalance(invoiceId, sellerId, invoiceNumber, currency, grandTotal, now).also {
+                it.creditedTotal = creditedTotal.setScale(MoneyRules.DECIMALS)
+                it.change(firstAmount, now, 1)
+            }
         }
 
         /** A balance as the store read it. */
@@ -105,9 +139,11 @@ public class PaymentBalance private constructor(
             version: Long,
             createdAt: Instant,
             updatedAt: Instant,
+            creditedTotal: BigDecimal = BigDecimal.ZERO,
         ): PaymentBalance =
             PaymentBalance(invoiceId, sellerId, invoiceNumber, currency, grandTotal, createdAt).also {
                 it.paidAmount = paidAmount
+                it.creditedTotal = creditedTotal
                 it.state = state
                 it.version = version
                 it.updatedAt = updatedAt

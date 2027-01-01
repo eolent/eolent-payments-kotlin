@@ -55,12 +55,16 @@ internal object PaymentEventData {
             putIfPresent("outstanding", b.outstanding)
             putIfPresent("currency", b.currency)
             putIfPresent("version", b.version)
+            putIfPresent("creditedTotal", b.creditedTotal)
         }
 
-    /** The data of `payments.invoice.paid` (B1): the balance entered `paid` or `overpaid` with [record]. */
+    /**
+     * The data of `payments.invoice.paid` (B1): the balance entered `paid` or `overpaid` with [record]; a credit note can do
+     * that without one, and the three fields of the record are then left out.
+     */
     fun invoicePaid(
         b: PaymentBalance,
-        record: Payment,
+        record: Payment?,
     ): JsonNode =
         factory.objectNode().apply {
             putIfPresent("invoiceId", b.invoiceId)
@@ -69,8 +73,8 @@ internal object PaymentEventData {
             putIfPresent("grandTotal", b.grandTotal)
             putIfPresent("paidAmount", b.paidAmount)
             putIfPresent("currency", b.currency)
-            putIfPresent("paymentId", record.id)
-            putIfPresent("kind", record.kind)
-            putIfPresent("paidAt", record.paidAt)
+            putIfPresent("paymentId", record?.id)
+            putIfPresent("kind", record?.kind)
+            putIfPresent("paidAt", record?.paidAt)
         }
 }

@@ -4,6 +4,8 @@ All notable changes to this repository. The format follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
+**Credit notes change what is due** (PRD B4). When a credit note is confirmed, the balance of the invoice takes its credited total: a fully credited invoice owes nothing and is `paid`, a partly credited one owes the rest, and money already paid above that shows as `overpaid`. A balance has `creditedTotal` and `amountDue`; `payments.invoice.balance-changed` carries `creditedTotal`; `payments.invoice.paid` has no `paymentId`, `kind` and `paidAt` when a credit note settled the invoice. The migration `V2__credited_total` adds the column `credited_total` to `payments_balance` (default 0). Balances of invoices credited before the upgrade take the credited total with the next credit note only. Needs an Invoicing whose lookup gives the credited total.
+
 ## [0.2.0-alpha.19] - 2026-12-28
 
 **Upgrade from `0.2.0-alpha.18`:** raise the kernel, `eolent-parties`, `eolent-invoicing` and `eolent-payments` to `0.2.0-alpha.19` (they are released at one version).

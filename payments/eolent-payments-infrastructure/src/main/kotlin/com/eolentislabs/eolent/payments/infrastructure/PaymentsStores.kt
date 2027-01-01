@@ -241,6 +241,7 @@ internal class JpaBalanceStore(
                 balance.version,
                 balance.createdAt,
                 balance.updatedAt,
+                balance.creditedTotal,
             ),
         )
     }
@@ -250,6 +251,7 @@ internal class JpaBalanceStore(
     override fun save(balance: PaymentBalance) {
         val row = em.find(BalanceRow::class.java, balance.invoiceId) ?: throw ConcurrencyConflictException()
         row.paidAmount = balance.paidAmount
+        row.creditedTotal = balance.creditedTotal
         row.state = balance.state
         row.version = balance.version
         row.updatedAt = balance.updatedAt
@@ -274,5 +276,6 @@ internal class JpaBalanceStore(
             r.version,
             r.createdAt,
             r.updatedAt,
+            r.creditedTotal,
         )
 }

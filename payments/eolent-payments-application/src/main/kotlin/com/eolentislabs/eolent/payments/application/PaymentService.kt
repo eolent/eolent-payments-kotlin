@@ -281,9 +281,28 @@ public class PaymentService(
                         invoice.grandTotal,
                         BigDecimal.ZERO,
                         now,
+                        invoice.creditedTotal,
                     )
                 balances.add(balance)
                 afterBalanceChanged(outbox, balance, null, null)
+            }
+        }
+    }
+
+    /**
+     * Handles the confirmation of a credit note (PRD B4): the balance of the corrected invoice, if it has one, takes the
+     * invoice's credited total. It is read while the balance is held for the change, so that repeats and any order of
+     * delivery give the same result. A credit note creates no balance and is not a payment.
+     */
+    public fun handleCreditNoteConfirmed(invoiceId: UUID) {
+        PaymentTransactions.run(unit) { outbox ->
+            val balance = balances.findForUpdate(invoiceId) ?: return@run
+            val invoice =
+                invoices.get(invoiceId) ?: error("The credited invoice $invoiceId is not visible yet; the event is delivered again.")
+            val previous = balance.state
+            if (balance.credit(invoice.creditedTotal, clock.instant().micros())) {
+                balances.save(balance)
+                afterBalanceChanged(outbox, balance, previous, null)
             }
         }
     }
@@ -382,7 +401,16 @@ public class PaymentService(
         if (balance == null) {
             val info = invoice ?: invoices.get(invoiceId) ?: Refusals.refuse(PaymentErrors.INVOICE_NOT_CONFIRMED, "invoiceId")
             val opened =
-                PaymentBalance.open(invoiceId, record.sellerId, info.documentNumber, info.currency, info.grandTotal, record.amount, now)
+                PaymentBalance.open(
+                    invoiceId,
+                    record.sellerId,
+                    info.documentNumber,
+                    info.currency,
+                    info.grandTotal,
+                    record.amount,
+                    now,
+                    info.creditedTotal,
+                )
             balances.add(opened)
             afterBalanceChanged(outbox, opened, null, record)
         } else {
@@ -406,7 +434,8 @@ public class PaymentService(
     ) {
         val subject = balance.invoiceId.toString()
         outbox.publish(PaymentEvents.BALANCE_CHANGED, PaymentEventData.balanceChanged(balance), subject)
-        if (isPaid(balance.state) && !isPaid(previousState) && record != null) {
+        // A credit note can settle an invoice: no record moved the balance then, and the event names none.
+        if (isPaid(balance.state) && !isPaid(previousState)) {
             outbox.publish(PaymentEvents.INVOICE_PAID, PaymentEventData.invoicePaid(balance, record), subject)
         }
     }
