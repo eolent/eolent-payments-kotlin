@@ -60,5 +60,7 @@ public class PaymentBalanceLookups(
             b.state,
             b.version,
             b.updatedAt,
+            b.creditedTotal,
+            b.amountDue,
         )
 }

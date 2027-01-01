@@ -50,6 +50,56 @@ class BalanceFlowTest : PaymentsTest() {
     }
 
     @Test
+    @Trait("requirement", "B4")
+    fun `B4 an invoice credited in full owes nothing and is paid`() {
+        val invoice = f.invoiceWithBalance(unitPrice = 100)
+
+        creditInFull(invoice)
+
+        val credited = balance(invoice)
+        assertEquals("paid", credited.body["state"])
+        assertEquals(0, f.money(credited.body["creditedTotal"]).compareTo((-121).toBigDecimal()))
+        assertEquals(0, f.money(credited.body["amountDue"]).signum())
+        assertEquals(0, f.money(credited.body["outstanding"]).signum())
+        assertEquals("paid", admin.get("/api/v1/invoices/${invoice.id()}").body["paymentState"])
+    }
+
+    @Test
+    @Trait("requirement", "B4")
+    fun `B4 money paid on an invoice that is then credited shows as overpaid`() {
+        val invoice = f.invoiceWithBalance(unitPrice = 100)
+        assertEquals(201, f.pay(invoice, "121.00").status)
+        f.deliver()
+
+        creditInFull(invoice)
+
+        val over = balance(invoice)
+        assertEquals("overpaid", over.body["state"])
+        assertEquals(0, f.money(over.body["paidAmount"]).compareTo(121.toBigDecimal()))
+    }
+
+    private fun creditInFull(invoice: Answer) {
+        val seller = invoice.body["sellerId"].toString()
+        val tag = admin.get("/api/v1/sellers/$seller").etag
+        val series = mapOf("format" to "CN{counter:0000}", "firstCounter" to 1, "documentType" to "creditNote")
+        f.ok(admin.post("/api/v1/sellers/$seller/series", series, tag))
+        val note =
+            f.ok(
+                admin.post(
+                    "/api/v1/invoices/${invoice.id()}/credit-notes",
+                    mapOf(
+                        "reason" to "Returned",
+                        "taxPointDate" to "2026-12-20",
+                    ),
+                ),
+            )
+        val confirmed = admin.post("/api/v1/credit-notes/${note.id()}/confirm", null, note.etag)
+        assertEquals(200, confirmed.status, "${confirmed.body}")
+        f.deliver()
+        f.deliver()
+    }
+
+    @Test
     @Trait("requirement", "P5")
     fun `an invoice with a grand total of zero is paid`() {
         val invoice = f.invoice(unitPrice = 0)

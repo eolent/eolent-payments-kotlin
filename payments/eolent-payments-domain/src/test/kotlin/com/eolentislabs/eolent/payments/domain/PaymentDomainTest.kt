@@ -28,6 +28,24 @@ class PaymentDomainTest {
     }
 
     @Test
+    @Trait("requirement", "B4")
+    fun `B4 the credited total changes what is due, once however often it is told`() {
+        val now = Instant.parse("2026-12-15T10:00:00Z")
+        val balance = PaymentBalance.open(UUID.randomUUID(), UUID.randomUUID(), "1", "CZK", d("121.00"), d("50.00"), now)
+
+        assertTrue(balance.credit(d("-21.00"), now))
+        assertFalse(balance.credit(d("-21.0"), now))
+        assertEquals(
+            listOf(BalanceStates.PARTLY_PAID, "50.00", "2"),
+            listOf(balance.state, balance.outstanding.toPlainString(), "${balance.version}"),
+        )
+
+        assertTrue(balance.credit(d("-121.00"), now))
+        assertEquals(BalanceStates.OVERPAID, balance.state)
+        assertEquals(BalanceStates.PAID, BalanceStates.of(d("-9.00"), d("0.00")), "over-credited old data, nothing paid")
+    }
+
+    @Test
     @Trait("requirement", "R3")
     fun `an accounting amount is rounded half away from zero to two decimals`() {
         assertEquals(d("250.25"), Payment.accountingAmountFor(d("10.01"), d("25")))

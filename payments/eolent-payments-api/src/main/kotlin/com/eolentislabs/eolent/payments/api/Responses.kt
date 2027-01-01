@@ -82,6 +82,8 @@ public data class PaymentBalanceResponse(
     val version: Long,
     val createdAt: Instant,
     val updatedAt: Instant,
+    val creditedTotal: BigDecimal,
+    val amountDue: BigDecimal,
 )
 
 internal fun show(p: Payment) =
@@ -155,4 +157,6 @@ internal fun show(b: PaymentBalance) =
         b.version,
         b.createdAt,
         b.updatedAt,
+        b.creditedTotal,
+        b.amountDue,
     )
