@@ -326,6 +326,11 @@ class PaymentsLoadTest {
         assertEquals(listOf("old:paid:6 Payments.Legacy.NothingOpen"), loaded.listed.map { "${it.legacyId} ${it.code}" })
         assertEquals(emptyList(), loaded.rejected.map { "${it.legacyId} ${it.code}" })
         assertEquals(emptyList(), host.payments())
+        // A credit note took off all of it: nothing is owed (PRD B4).
+        assertEquals(
+            listOf("paid 0"),
+            host.rows("select payment_state, paid_amount from invoicing_invoice where document_number = '20250006'"),
+        )
     }
 
     @Trait("requirement", "G4")

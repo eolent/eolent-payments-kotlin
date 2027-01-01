@@ -114,6 +114,7 @@ public class PaymentsLoading(
                 invoice.grandTotal,
                 BigDecimal.ZERO,
                 clock.instant().micros(),
+                invoice.creditedTotal,
             ).also { balances.add(it) }
 
     private fun tell(balance: PaymentBalance) {
@@ -215,10 +216,20 @@ public class PaymentsLoading(
     ): PaymentBalance =
         if (balance == null) {
             PaymentBalance
-                .open(invoice.id, invoice.sellerId, invoice.documentNumber, invoice.currency, invoice.grandTotal, payment.amount, now)
-                .also { balances.add(it) }
+                .open(
+                    invoice.id,
+                    invoice.sellerId,
+                    invoice.documentNumber,
+                    invoice.currency,
+                    invoice.grandTotal,
+                    payment.amount,
+                    now,
+                    invoice.creditedTotal,
+                ).also { balances.add(it) }
         } else {
             balance.also {
+                // A load publishes no events: a credit note loaded since the balance came into being is taken here.
+                it.credit(invoice.creditedTotal, now)
                 it.apply(payment.amount, now)
                 balances.save(it)
             }
